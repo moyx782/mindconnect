@@ -4,7 +4,7 @@
 
 ## 中文
 
-MindFlow 是一张可以自由摆放词块的白板。双击空白处写下想法，从词块边缘拖到另一块建立连线。双击连线或选中后点击「编辑标签」可以写下两个想法之间的关系。
+MindFlow 是一张可以自由摆放词块的白板。双击空白处写下想法，按住 `F`（或点击「自由连接」），按住词块或群组的任意位置，拖到另一个词块或群组上松开即可连线。双击连线或选中后点击「编辑标签」可以写下两个想法之间的关系。
 
 - **多白板与历史快照**　点击左上角「白板列表」（`Ctrl/Cmd + B`）可新建空白或示例白板、在多张本地白板间切换，或一键恢复当前白板的历史修订版本。
 - **画笔、笔触粗细与橡皮擦**　底部工具坞支持选择（`V`）、平滑曲线画笔（`P`）、橡皮擦（`E`）、矩形（`R`）、圆形（`O`）和直线（`L`），并提供三档笔触粗细与语义配色；使用橡皮擦划过或点击笔迹与图形即可擦除。
@@ -16,7 +16,7 @@ MindFlow 是一张可以自由摆放词块的白板。双击空白处写下想�
 
 ## English
 
-MindFlow is a whiteboard for arranging and connecting ideas. Double-click the canvas to add a card. Drag from its edge to another card to connect them. Double-click a connection or click **Edit label** to describe the relationship.
+MindFlow is a whiteboard for arranging and connecting ideas. Double-click the canvas to add a card. Hold `F` (or choose **Connect**), then drag from anywhere on a card or group onto another card or group. Double-click a connection or click **Edit label** to describe the relationship.
 
 - **Multiple boards and revision history.** Click **Boards** (`Ctrl/Cmd + B`) in the top-left corner to create blank or sample boards, switch between local boards, or restore a previous revision snapshot.
 - **Smooth pen, stroke widths, and eraser.** The bottom dock includes Select (`V`), smooth quadratic-curve Pen (`P`), Eraser (`E`), Rectangle (`R`), Ellipse (`O`), and Line (`L`) tools with three stroke widths and semantic colors. Drag across or click strokes and shapes with the eraser to remove them.

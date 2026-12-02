@@ -85,7 +85,7 @@ When connected to the MindFlow stdio MCP server:
        ```json
        { "action": "delete", "collection": "tokens", "id": "tk_old" }
        ```
-       *(Deleting a token automatically removes incident edges.)*
+       *(An edge can connect any two cards or groups. Deleting either endpoint removes its incident edges.)*
 4. **Highlight Changes**:
    - Optionally call `mindflow_set_selection` with the newly created/updated token IDs so the user immediately sees them highlighted on the canvas.
 5. **Handle `REVISION_CONFLICT`**:

@@ -141,6 +141,19 @@
       pointer-events: auto;
     }
 
+    .connect-mode .token-node, .connect-mode .cluster-box {
+      cursor: crosshair;
+    }
+    .connect-mode :is(.token-node, .cluster-box) *,
+    .connect-mode :is(.edge-path-hit, .drawing-hit, .drawing-shape-fill),
+    .connect-mode #edge-labels-layer * {
+      pointer-events: none !important;
+    }
+    .connection-target {
+      outline: 3px solid #3b82f6;
+      outline-offset: 2px;
+    }
+
     /* 连线交互 */
     .edge-path-hit {
       fill: none;
