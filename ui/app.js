@@ -37,7 +37,7 @@
       };
 
       // 当前工具、默认画笔颜色与粗细
-      let activeTool = 'select'; // 'select' | 'pen' | 'eraser' | 'rect' | 'ellipse' | 'line'
+      let activeTool = 'select'; // 'select' | 'connect' | 'pen' | 'eraser' | 'rect' | 'ellipse' | 'line'
       let activeStrokeColor = 'neutral';
       let activeStrokeWidth = 3.5;
 
@@ -105,6 +105,8 @@
         pendingParentTokenId: null
       };
 
+      let toolBeforeHold = null;
+      let connectKeyDown = false;
       let isSpacePressed = false;
       let currentExportTab = 'md';
 
@@ -136,7 +138,10 @@
 
       // 切换工具模式
       function setActiveTool(tool) {
+        toolBeforeHold = null;
+        cancelConnection();
         activeTool = tool;
+        viewportEl.classList.toggle('connect-mode', tool === 'connect');
         document.querySelectorAll('.tool-btn').forEach(btn => {
           const isMatch = btn.dataset.tool === tool;
           if (isMatch) {
@@ -150,9 +155,9 @@
           tempDrawingContainerEl.innerHTML = '';
         }
 
-        if (tool === 'select') {
+        if (tool === 'select' || tool === 'connect') {
           viewportEl.classList.remove('drawing-mode-active');
-          viewportEl.style.cursor = isSpacePressed ? 'grab' : 'default';
+          viewportEl.style.cursor = isSpacePressed ? 'grab' : (tool === 'connect' ? 'crosshair' : 'default');
         } else if (tool === 'eraser') {
           clearSelection();
           viewportEl.classList.add('drawing-mode-active');
@@ -1152,11 +1157,11 @@
           ];
           anchors.forEach(a => {
             const dot = document.createElement('div');
-            dot.title = tr('拖到另一个词块以连接');
+            dot.title = tr('拖到词块或群组以连接');
             dot.className = `node-handle absolute ${a.cls} w-3 h-3 rounded-full bg-blue-500 border-2 border-white dark:border-zinc-900 shadow-xs cursor-crosshair hover:scale-125`;
             dot.addEventListener('pointerdown', (e) => {
               e.stopPropagation();
-              startConnectEdge(token.id, e.clientX, e.clientY);
+              startConnectEdge(token.id, e);
             });
             el.appendChild(dot);
           });
@@ -1188,7 +1193,7 @@
           // 双击原地编辑词条内容
           el.addEventListener('dblclick', (e) => {
             e.stopPropagation();
-            openInlineTokenEditor(token, el);
+            if (activeTool === 'select') openInlineTokenEditor(token, el);
           });
 
           tokensLayerEl.appendChild(el);
@@ -1288,19 +1293,42 @@
         });
       }
 
-      // 计算两个 Token 之间的平滑贝塞尔曲线及锚点
+      function findEndpoint(id) {
+        return state.tokens.find(item => item.id === id) || state.clusters.find(item => item.id === id);
+      }
+
+      // 连线锚点随词块和群组的尺寸变化
       function computeEdgeGeometry(sourceToken, targetToken) {
         const sEl = tokensLayerEl.querySelector(`[data-id="${sourceToken.id}"]`);
         const tEl = tokensLayerEl.querySelector(`[data-id="${targetToken.id}"]`);
-        const sW = sEl ? sEl.offsetWidth : 140;
-        const sH = sEl ? sEl.offsetHeight : 42;
-        const tW = tEl ? tEl.offsetWidth : 140;
-        const tH = tEl ? tEl.offsetHeight : 42;
+        const sW = sourceToken.width ?? sEl?.offsetWidth ?? 140;
+        const sH = sourceToken.height ?? sEl?.offsetHeight ?? 42;
+        const tW = targetToken.width ?? tEl?.offsetWidth ?? 140;
+        const tH = targetToken.height ?? tEl?.offsetHeight ?? 42;
 
         const sCx = sourceToken.x + sW / 2;
         const sCy = sourceToken.y + sH / 2;
         const tCx = targetToken.x + tW / 2;
         const tCy = targetToken.y + tH / 2;
+
+        // For an item inside a group, connect their nearest borders across the gap.
+        const sourceInside = sourceToken.x >= targetToken.x && sourceToken.y >= targetToken.y &&
+          sourceToken.x + sW <= targetToken.x + tW && sourceToken.y + sH <= targetToken.y + tH;
+        const targetInside = targetToken.x >= sourceToken.x && targetToken.y >= sourceToken.y &&
+          targetToken.x + tW <= sourceToken.x + sW && targetToken.y + tH <= sourceToken.y + sH;
+        if (sourceInside || targetInside) {
+          const cx = sourceInside ? sCx : tCx;
+          const cy = sourceInside ? sCy : tCy;
+          const sides = [
+            [sourceToken.x, cy, targetToken.x, cy],
+            [sourceToken.x + sW, cy, targetToken.x + tW, cy],
+            [cx, sourceToken.y, cx, targetToken.y],
+            [cx, sourceToken.y + sH, cx, targetToken.y + tH]
+          ];
+          const gap = ([x1,y1,x2,y2]) => Math.hypot(x2 - x1, y2 - y1);
+          const [x1,y1,x2,y2] = sides.reduce((best, side) => gap(side) < gap(best) ? side : best);
+          return {pathD:`M ${x1} ${y1} L ${x2} ${y2}`, midX:(x1+x2)/2, midY:(y1+y2)/2};
+        }
 
         const dx = tCx - sCx;
         const dy = tCy - sCy;
@@ -1344,8 +1372,8 @@
         const isDark = document.documentElement.classList.contains('dark');
 
         state.edges.forEach(edge => {
-          const source = state.tokens.find(t => t.id === edge.source);
-          const target = state.tokens.find(t => t.id === edge.target);
+          const source = findEndpoint(edge.source);
+          const target = findEndpoint(edge.target);
           if (!source || !target) return;
 
           const { pathD, midX, midY } = computeEdgeGeometry(source, target);
@@ -1544,12 +1572,12 @@
           const edgeId = Array.from(selection.edges)[0];
           const edge = state.edges.find(e => e.id === edgeId);
           if (edge) {
-            const s = state.tokens.find(t => t.id === edge.source);
-            const t = state.tokens.find(t => t.id === edge.target);
+            const s = findEndpoint(edge.source);
+            const t = findEndpoint(edge.target);
             if (s && t) {
-              minX = (s.x + t.x) / 2;
-              maxX = minX + 100;
-              minY = (s.y + t.y) / 2;
+              const {midX, midY} = computeEdgeGeometry(s, t);
+              minX = maxX = midX;
+              minY = midY;
             }
           }
         }
@@ -1637,16 +1665,38 @@
         openQuickInput(screenPos.x, screenPos.y, targetWorldX, targetWorldY, parentToken.id);
       }
 
-      // 拖拽创建连线
-      function startConnectEdge(sourceId, clientX, clientY) {
+      let connectionTarget = null;
+
+      function connectionItemAt(x, y) {
+        return document.elementFromPoint(x, y)?.closest('.token-node, .cluster-box');
+      }
+
+      function setConnectionTarget(element) {
+        if (connectionTarget === element) return;
+        connectionTarget?.classList.remove('connection-target');
+        connectionTarget = element;
+        connectionTarget?.classList.add('connection-target');
+      }
+
+      function cancelConnection() {
+        if (interaction.mode !== 'connect-edge') return;
+        interaction.mode = 'idle';
+        interaction.connectSourceId = null;
+        tempEdgePathEl.classList.add('hidden');
+        setConnectionTarget(null);
+        if (toolBeforeHold && !connectKeyDown) setActiveTool(toolBeforeHold);
+      }
+
+      function startConnectEdge(sourceId, e) {
+        if (e.button !== 0 || isSpacePressed) return;
+        const start = screenToWorld(e.clientX, e.clientY);
         interaction.mode = 'connect-edge';
         interaction.connectSourceId = sourceId;
-        const worldPos = screenToWorld(clientX, clientY);
-        const sourceToken = state.tokens.find(t => t.id === sourceId);
-        if (!sourceToken) return;
-
+        interaction.startWorldX = start.x;
+        interaction.startWorldY = start.y;
+        viewportEl.setPointerCapture(e.pointerId);
+        tempEdgePathEl.setAttribute('d', `M ${start.x} ${start.y} L ${start.x} ${start.y}`);
         tempEdgePathEl.classList.remove('hidden');
-        tempEdgePathEl.setAttribute('d', `M ${sourceToken.x + 60} ${sourceToken.y + 20} L ${worldPos.x} ${worldPos.y}`);
       }
 
       // 将选中的 Token 聚合成空间群组 Cluster
@@ -1702,6 +1752,7 @@
         }
         if (selection.clusters.size > 0) {
           state.clusters = state.clusters.filter(c => !selection.clusters.has(c.id));
+          state.edges = state.edges.filter(e => !selection.clusters.has(e.source) && !selection.clusters.has(e.target));
         }
         if (selection.drawings.size > 0) {
           state.drawings = state.drawings.filter(d => !selection.drawings.has(d.id));
@@ -1715,9 +1766,9 @@
       // ================= 复制 / 粘贴 / 复制副本 / 全选 =================
       let internalClipboardText = '';
       function captureSelectionPayload() {
-        const tokenIds = new Set(selection.tokens);
-        const tokens = state.tokens.filter(t => tokenIds.has(t.id)).map(t => cloneState(t));
-        const edges = state.edges.filter(e => tokenIds.has(e.source) && tokenIds.has(e.target)).map(e => cloneState(e));
+        const endpointIds = new Set([...selection.tokens, ...selection.clusters]);
+        const tokens = state.tokens.filter(t => selection.tokens.has(t.id)).map(t => cloneState(t));
+        const edges = state.edges.filter(e => endpointIds.has(e.source) && endpointIds.has(e.target)).map(e => cloneState(e));
         const clusters = state.clusters.filter(c => selection.clusters.has(c.id)).map(c => cloneState(c));
         const drawings = state.drawings.filter(d => selection.drawings.has(d.id)).map(d => cloneState(d));
         if (tokens.length === 0 && clusters.length === 0 && drawings.length === 0) return null;
@@ -1748,17 +1799,18 @@
           newTokens.push({ ...cloneState(t), id: newId, x: Math.round(t.x + offsetX), y: Math.round(t.y + offsetY) });
         });
 
+        payload.clusters.forEach(c => {
+          const newId = uid('cl');
+          idMap.set(c.id, newId);
+          newClusters.push({ ...cloneState(c), id: newId, x: Math.round(c.x + offsetX), y: Math.round(c.y + offsetY) });
+        });
+
         payload.edges.forEach(e => {
           const sId = idMap.get(e.source);
           const tId = idMap.get(e.target);
           if (sId && tId) {
             state.edges.push({ id: uid('ed'), source: sId, target: tId, label: e.label || '' });
           }
-        });
-
-        payload.clusters.forEach(c => {
-          const newId = uid('cl');
-          newClusters.push({ ...cloneState(c), id: newId, x: Math.round(c.x + offsetX), y: Math.round(c.y + offsetY) });
         });
 
         payload.drawings.forEach(d => {
@@ -1972,11 +2024,11 @@
         });
         state.edges.forEach(e => {
           if (e.label && e.label.toLowerCase().includes(q)) {
-            const s = state.tokens.find(t => t.id === e.source);
-            const t = state.tokens.find(tok => tok.id === e.target);
-            const mx = s && t ? (s.x + t.x) / 2 : 0;
-            const my = s && t ? (s.y + t.y) / 2 : 0;
-            searchMatches.push({ type: 'edge', id: e.id, label: `🔗 ${e.label}`, x: mx, y: my });
+            const s = findEndpoint(e.source);
+            const t = findEndpoint(e.target);
+            if (!s || !t) return;
+            const {midX, midY} = computeEdgeGeometry(s, t);
+            searchMatches.push({ type: 'edge', id: e.id, label: `🔗 ${e.label}`, x: midX, y: midY });
           }
         });
 
@@ -2160,6 +2212,16 @@
           lines.push('');
         }
 
+        const groupIds = new Set(state.clusters.map(group => group.id));
+        const groupEdges = state.edges.filter(edge => groupIds.has(edge.source) || groupIds.has(edge.target));
+        if (groupEdges.length) {
+          lines.push('## ' + tr('群组连线'), '');
+          for (const edge of groupEdges) {
+            const from = findEndpoint(edge.source);
+            const to = findEndpoint(edge.target);
+            lines.push(`- ${from.title ?? from.text} → ${to.title ?? to.text}${edge.label ? ' (' + edge.label + ')' : ''}`);
+          }
+        }
         return lines.join('\n');
       }
 
@@ -2249,8 +2311,8 @@
 
         // 3. 连线与标签层
         state.edges.forEach(edge => {
-          const source = state.tokens.find(t => t.id === edge.source);
-          const target = state.tokens.find(t => t.id === edge.target);
+          const source = findEndpoint(edge.source);
+          const target = findEndpoint(edge.target);
           if (!source || !target) return;
           const { pathD, midX, midY } = computeEdgeGeometry(source, target);
           parts.push(`<path d="${pathD}" fill="none" stroke="${edgeStroke}" stroke-width="2" marker-end="url(#export-arrow)"/>`);
@@ -2415,6 +2477,7 @@
       // 1. 双击画布空白处快速添加词块
       viewportEl.addEventListener('dblclick', (e) => {
         if (e.target !== viewportEl && e.target !== worldLayerEl && e.target.id !== 'edges-svg' && e.target.id !== 'drawings-svg') return;
+        if (activeTool === 'connect') return;
         if (activeTool !== 'select') setActiveTool('select');
         const worldPos = screenToWorld(e.clientX, e.clientY);
         openQuickInput(e.clientX, e.clientY, worldPos.x - 55, worldPos.y - 20, null);
@@ -2435,6 +2498,7 @@
             pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
             pinchStartScale = viewport.scale;
             pinchStartCenter = screenToWorld((pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2);
+            cancelConnection();
             interaction.mode = 'pinch';
             marqueeBoxEl.classList.add('hidden');
             return;
@@ -2453,6 +2517,15 @@
 
         if (e.button === 0) {
           const worldPos = screenToWorld(e.clientX, e.clientY);
+
+          if (activeTool === 'connect') {
+            const source = connectionItemAt(e.clientX, e.clientY);
+            if (source) {
+              e.preventDefault();
+              startConnectEdge(source.dataset.id, e);
+            }
+            return;
+          }
 
           // 橡皮擦模式：按下即开始擦除沿途笔迹与图形
           if (activeTool === 'eraser') {
@@ -2742,6 +2815,7 @@
               cEl.style.width = `${cluster.width}px`;
               cEl.style.height = `${cluster.height}px`;
             }
+            renderEdges();
             updateFloatingToolbarPosition();
           }
           return;
@@ -2749,12 +2823,11 @@
 
         if (interaction.mode === 'connect-edge') {
           const worldPos = screenToWorld(e.clientX, e.clientY);
-          const sourceToken = state.tokens.find(t => t.id === interaction.connectSourceId);
-          if (sourceToken) {
-            const sX = sourceToken.x + 60;
-            const sY = sourceToken.y + 20;
-            tempEdgePathEl.setAttribute('d', `M ${sX} ${sY} C ${(sX + worldPos.x) / 2} ${sY}, ${(sX + worldPos.x) / 2} ${worldPos.y}, ${worldPos.x} ${worldPos.y}`);
-          }
+          const sX = interaction.startWorldX;
+          const sY = interaction.startWorldY;
+          const target = connectionItemAt(e.clientX, e.clientY);
+          setConnectionTarget(target?.dataset.id === interaction.connectSourceId ? null : target);
+          tempEdgePathEl.setAttribute('d', `M ${sX} ${sY} L ${worldPos.x} ${worldPos.y}`);
         }
       });
 
@@ -2810,8 +2883,7 @@
         } else if (interaction.mode === 'drag-cluster' || interaction.mode === 'resize-cluster') {
           saveToLocalStorage();
         } else if (interaction.mode === 'connect-edge') {
-          tempEdgePathEl.classList.add('hidden');
-          const targetEl = document.elementFromPoint(e.clientX, e.clientY)?.closest('.token-node');
+          const targetEl = connectionItemAt(e.clientX, e.clientY);
           const targetId = targetEl?.dataset?.id;
           if (targetId && targetId !== interaction.connectSourceId) {
             const exists = state.edges.some(ed => ed.source === interaction.connectSourceId && ed.target === targetId);
@@ -2827,9 +2899,11 @@
               saveToLocalStorage();
             }
           }
+          cancelConnection();
         }
         interaction.mode = 'idle';
       });
+      viewportEl.addEventListener('lostpointercapture', cancelConnection);
 
       // 5. 滚轮缩放与平移
       viewportEl.addEventListener('wheel', (e) => {
@@ -2864,7 +2938,8 @@
           return;
         }
 
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        if (e.target.isContentEditable || e.target.tagName === 'TEXTAREA' ||
+            (e.target.tagName === 'INPUT' && !(e.code === 'KeyF' && e.target.readOnly))) return;
 
         if (e.code === 'Space' && !isSpacePressed) {
           e.preventDefault();
@@ -2877,6 +2952,16 @@
         if (!e.ctrlKey && !e.metaKey && !e.altKey) {
           const k = e.key.toLowerCase();
           if (k === 'v') { setActiveTool('select'); return; }
+          if (e.code === 'KeyF' && !e.shiftKey && !e.isComposing) {
+            e.preventDefault();
+            if (!e.repeat && interaction.mode === 'idle' && activeTool !== 'connect') {
+              const previous = activeTool;
+              setActiveTool('connect');
+              toolBeforeHold = previous;
+            }
+            connectKeyDown = true;
+            return;
+          }
           if (k === 'p') { setActiveTool('pen'); return; }
           if (k === 'e') { setActiveTool('eraser'); return; }
           if (k === 'r') { setActiveTool('rect'); return; }
@@ -2938,6 +3023,7 @@
         }
 
         if (e.key === 'Escape') {
+          cancelConnection();
           if (!searchPanelEl.classList.contains('hidden')) {
             closeSearchPanel();
             return;
@@ -2948,7 +3034,17 @@
         }
       });
 
+      function releaseConnectKey() {
+        connectKeyDown = false;
+        if (toolBeforeHold && interaction.mode !== 'connect-edge') setActiveTool(toolBeforeHold);
+      }
+
+      window.addEventListener('blur', () => {
+        cancelConnection();
+        releaseConnectKey();
+      });
       window.addEventListener('keyup', (e) => {
+        if (e.code === 'KeyF') releaseConnectKey();
         if (e.code === 'Space') {
           isSpacePressed = false;
           viewportEl.style.cursor = activeTool === 'select' ? 'default' : (activeTool === 'eraser' ? 'cell' : 'crosshair');
@@ -3234,8 +3330,8 @@
           const edgeId = Array.from(selection.edges)[0];
           const edge = state.edges.find(e => e.id === edgeId);
           if (edge) {
-            const s = state.tokens.find(t => t.id === edge.source);
-            const t = state.tokens.find(tok => tok.id === edge.target);
+            const s = findEndpoint(edge.source);
+            const t = findEndpoint(edge.target);
             if (s && t) {
               const { midX, midY } = computeEdgeGeometry(s, t);
               openEdgeLabelEditor(edge, midX, midY);

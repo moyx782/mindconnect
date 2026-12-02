@@ -15,6 +15,38 @@ try{
  const context=await browser.newContext({locale:'zh-CN',viewport:{width:1365,height:960},acceptDownloads:true});const page=await context.newPage();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);await page.locator('.token-node').first().waitFor();assert.equal(await page.locator('.token-node').count(),7);
+ // Hold F from a different tool and draw successive connections from object interiors.
+ const linkContext = await browser.newContext({viewport:{width:1365,height:960}});
+ const linksPage = await linkContext.newPage();
+ await linksPage.goto(base);
+ await linksPage.locator('[data-tool="pen"]').click();
+ await linksPage.keyboard.down('f');
+ const rootCard = linksPage.locator('.token-node[data-id="tk_root"]');
+ const groupA = linksPage.locator('.cluster-box[data-id="cl_1"]');
+ const groupB = linksPage.locator('.cluster-box[data-id="cl_2"]');
+ async function connect(from, to, releaseKeyFirst = false) {
+  const a = await from.boundingBox();
+  const b = await to.boundingBox();
+  await linksPage.mouse.move(a.x + 20, a.y + 15);
+  await linksPage.mouse.down();
+  await linksPage.mouse.move(b.x + 20, b.y + 15, {steps:4});
+  assert.ok(await to.evaluate(el => el.classList.contains('connection-target')));
+  if (releaseKeyFirst) await linksPage.keyboard.up('f');
+  await linksPage.mouse.up();
+ }
+ await connect(rootCard, groupA);
+ await connect(groupA, linksPage.locator('.token-node[data-id="tk_1"]'));
+ await connect(groupA, groupB, true);
+ assert.ok(await linksPage.locator('[data-tool="pen"]').evaluate(el => el.classList.contains('bg-stone-900')));
+ await linksPage.waitForFunction(() => {
+  const edges = JSON.parse(localStorage.getItem('mindconnect-document-v1')).edges;
+  return edges.some(e => e.source === 'tk_root' && e.target === 'cl_1')
+   && edges.some(e => e.source === 'cl_1' && e.target === 'cl_2');
+ });
+ await linksPage.reload();
+ await linksPage.locator('.edge-group').first().waitFor();
+ assert.equal(await linksPage.locator('.edge-group').count(),9);
+ await linkContext.close();
  await page.mouse.dblclick(240,720);await page.locator('#quick-input-field').fill('Web persistence test');await page.locator('#quick-input-field').press('Enter');
  await page.waitForFunction(()=>document.getElementById('save-status').textContent.includes('r1'));
  await page.locator('#btn-mcp').click();assert.equal(await page.locator('.token-node.selected').count(),1);

@@ -21,6 +21,23 @@ test('context is scoped; empty selection never expands; selected edge includes e
  d.selection.edges=['ed_1'];assert.equal(getContext(d).tokens.length,2);assert.equal(getContext(d).edges.length,1);
  assert.equal(getContext(d,'all').tokens.length,7);
 });
+test('group links survive import and export and are removed with an endpoint',()=>{
+ const board = normalize(seed);
+ const links = [
+  {id:'a', source:'cl_1', target:'tk_root', label:'references'},
+  {id:'b', source:'cl_1', target:'cl_2', label:'follows'}
+ ];
+ board.edges.push(...links);
+ board.selection.edges = ['b'];
+ const selected = getContext(normalize(board));
+ assert.deepEqual(selected.edges, [links[1]]);
+ assert.deepEqual(selected.clusters.map(group => group.id), ['cl_1', 'cl_2']);
+ assert.deepEqual(selected.tokens, []);
+ assert.deepEqual(getContext(board, 'all').edges, board.edges);
+ const updated = applyOperations(board, [{action:'delete', collection:'clusters', id:'cl_1'}]);
+ assert.deepEqual(updated.edges, seed.edges);
+ assert.deepEqual(updated.selection.edges, []);
+});
 test('operations preserve original unless batch succeeds and delete incident edges',()=>{
  const d=normalize(seed);d.selection.tokens=['tk_root'];const n=applyOperations(d,[{action:'delete',collection:'tokens',id:'tk_root'}]);
  assert.equal(d.tokens.length,7);assert.equal(n.tokens.length,6);assert.equal(n.edges.length,1);assert.equal(n.selection.tokens.length,0);

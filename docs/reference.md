@@ -21,9 +21,9 @@
 | `mindflow_set_selection` | 按 ID 设置选区 | Set the selection by ID |
 | `mindflow_rename_board` | 更改标题 | Rename the board |
 
-中文　选区为空时，导出内容也为空。单独选中一条线时，导出会包含两端的词块。后三个工具需要写入权限。先读取当前 `revision`，写入时带上 `expectedRevision`。发生冲突后重新读取白板，再决定如何合并修改。在网页或桌面版打开「JSON / MCP」还可一键「复制 AI 技能与上下文」或下载 `SKILL.md`。
+中文　选区为空时，导出内容也为空。单独选中一条线时，导出会包含两端的词块或群组。后三个工具需要写入权限。先读取当前 `revision`，写入时带上 `expectedRevision`。发生冲突后重新读取白板，再决定如何合并修改。在网页或桌面版打开「JSON / MCP」还可一键「复制 AI 技能与上下文」或下载 `SKILL.md`。
 
-English　An empty selection exports no items. Selecting a connection includes the cards at both ends. The last three tools require write access. Read the current `revision` and pass it as `expectedRevision` when writing. If it has changed, read the board again before merging edits. In **JSON / MCP**, you can also click **Copy AI skill + context** or **Download SKILL.md** for instant AI onboarding.
+English　An empty selection exports no items. Selecting a connection includes the cards or groups at both ends. The last three tools require write access. Read the current `revision` and pass it as `expectedRevision` when writing. If it has changed, read the board again before merging edits. In **JSON / MCP**, you can also click **Copy AI skill + context** or **Download SKILL.md** for instant AI onboarding.
 
 **资源与提示词 / Resources & Prompts**　`mindflow://board` · `mindflow://selection` · `mindflow://schema` · `mindflow://skill` · Prompt: `mindflow-whiteboard`
 
